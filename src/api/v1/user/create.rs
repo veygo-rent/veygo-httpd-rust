@@ -3,10 +3,9 @@ use crate::{connection_pool, methods, model, helper_model};
 use bcrypt::{DEFAULT_COST, hash};
 use chrono::{Datelike, NaiveDate, Utc};
 use diesel::prelude::*;
-use regex::Regex;
 use serde_derive::{Deserialize, Serialize};
 use warp::reply::with_status;
-use warp::{Filter, Reply, http::Method, http::StatusCode};
+use warp::{Filter, Reply, http::{Method, StatusCode}};
 
 #[derive(Deserialize, Serialize, Clone, Debug)]
 struct CreateUserData {
@@ -15,50 +14,6 @@ struct CreateUserData {
     password: String,
     phone: String,
     date_of_birth: NaiveDate,
-}
-
-fn get_email_domain(email: &str) -> Option<String> {
-    email.split('@').nth(1).map(|s| s.to_lowercase())
-}
-
-fn is_at_least_18(dob: &NaiveDate) -> bool {
-    let today = Utc::now().date_naive();
-
-    // Try to compute the 18th birthday by replacing the year
-    let eighteenth_birthday = dob
-        .with_year(dob.year() + 18)
-        // If dob is Feb 29 and the target year isn't a leap year, fallback to Feb 28.
-        .unwrap_or_else(|| {
-            NaiveDate::from_ymd_opt(dob.year() + 18, 2, 28)
-                .expect("Feb 28 should always be a valid date")
-        });
-
-    today >= eighteenth_birthday
-}
-
-fn is_valid_email(email: &str) -> bool {
-    if email.len() > 254 {
-        return false;
-    }
-    lazy_static::lazy_static! {
-        static ref EMAIL_REGEX: Regex = Regex::new(
-            r"(?i)^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-](?:[a-z0-9-]{0,61}[a-z0-9])+(?:\.[a-z0-9-](?:[a-z0-9-]{0,61}[a-z0-9])+)+$"
-        ).expect("Invalid regex");
-    }
-    // Check overall length (RFC 5321 limit is 254, but some say 320)
-    if email.len() > 254 {
-        return false;
-    }
-    EMAIL_REGEX.is_match(email)
-}
-
-fn is_valid_phone_number(phone: &str) -> bool {
-    lazy_static::lazy_static! {
-        static ref PHONE_REGEX: Regex = Regex::new(
-            r"^\d{10}$"  // Exactly 10 digits
-        ).expect("Invalid phone number regex");
-    }
-    PHONE_REGEX.is_match(phone)
 }
 
 pub fn main() -> impl Filter<Extract = (impl Reply,), Error = warp::Rejection> + Clone {
@@ -73,19 +28,19 @@ pub fn main() -> impl Filter<Extract = (impl Reply,), Error = warp::Rejection> +
             if method != Method::POST {
                 return methods::standard_replies::method_not_allowed_response_405();
             }
-            use crate::schema::renters::dsl::*;
+            use crate::schema::renters::dsl as renter_q;
             let mut pool = connection_pool().await.get().unwrap();
 
             let email_clone = renter_create_data.student_email.clone();
             let phone_clone = renter_create_data.phone.clone();
 
-            if !is_valid_email(&renter_create_data.student_email) || !is_valid_phone_number(&renter_create_data.phone) {
+            if !model::Renter::is_valid_email(&renter_create_data.student_email) || !model::Renter::is_valid_phone_number(&renter_create_data.phone) {
                 // invalid email or phone number format
                 methods::standard_replies::bad_request_400("Please check your email and phone number format")
             } else {
                 // valid email
-                let result = renters.filter(student_email.eq(&email_clone)
-                    .or(phone.eq(&phone_clone))).get_result::<model::Renter>(&mut pool);
+                let result = renter_q::renters.filter(renter_q::student_email.eq(&email_clone)
+                    .or(renter_q::phone.eq(&phone_clone))).get_result::<model::Renter>(&mut pool);
                 match result {
                     Ok(_user) => {
                         // credential existed
@@ -97,7 +52,7 @@ pub fn main() -> impl Filter<Extract = (impl Reply,), Error = warp::Rejection> +
                     }
                     Err(_) => {
                         // new customer
-                        if !is_at_least_18(&renter_create_data.date_of_birth) {
+                        if !model::Renter::is_at_least_18(&renter_create_data.date_of_birth) {
                             // Renter is NOT old enough
                             let error_msg = helper_model::ErrorResponse{
                                 title: String::from("Age Restriction"),
@@ -108,7 +63,7 @@ pub fn main() -> impl Filter<Extract = (impl Reply,), Error = warp::Rejection> +
                             // Renter is old enough
                             use crate::schema::apartments::dsl::*;
 
-                            let input_email_domain = get_email_domain(&email_clone).unwrap();
+                            let input_email_domain = model::Renter::get_email_domain(&email_clone).unwrap();
                             let result;
                             result = if input_email_domain != "veygo.rent" {
                                 apartments
@@ -174,7 +129,7 @@ pub fn main() -> impl Filter<Extract = (impl Reply,), Error = warp::Rejection> +
                                         plan_total_availability: apartment.free_tier_hours,
                                     };
 
-                                    let renter = diesel::insert_into(renters)
+                                    let renter = diesel::insert_into(renter_q::renters)
                                         .values(&to_be_inserted)
                                         .get_result::<model::Renter>(&mut pool);
 

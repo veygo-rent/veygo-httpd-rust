@@ -1,4 +1,4 @@
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use diesel::prelude::*;
 use rust_decimal::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -542,6 +542,52 @@ impl From<Renter> for PublishRenter {
             plan_total_availability: renter.plan_total_availability,
             insurance_collision_valid: renter.insurance_collision_valid,
         }
+    }
+}
+
+impl Renter {
+    pub fn is_at_least_18(dob: &NaiveDate) -> bool {
+        let today = Utc::now().date_naive();
+
+        // Try to compute the 18th birthday by replacing the year
+        let eighteenth_birthday = dob
+            .with_year(dob.year() + 18)
+            // If dob is Feb 29 and the target year isn't a leap year, fallback to Feb 28.
+            .unwrap_or_else(|| {
+                NaiveDate::from_ymd_opt(dob.year() + 18, 2, 28)
+                    .expect("Feb 28 should always be a valid date")
+            });
+
+        today >= eighteenth_birthday
+    }
+
+    pub fn get_email_domain(email: &str) -> Option<String> {
+        email.split('@').nth(1).map(|s| s.to_lowercase())
+    }
+
+    pub fn is_valid_email(email: &str) -> bool {
+        if email.len() > 254 {
+            return false;
+        }
+        lazy_static::lazy_static! {
+        static ref EMAIL_REGEX: regex::Regex = regex::Regex::new(
+            r"(?i)^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-](?:[a-z0-9-]{0,61}[a-z0-9])+(?:\.[a-z0-9-](?:[a-z0-9-]{0,61}[a-z0-9])+)+$"
+        ).expect("Invalid regex");
+    }
+        // Check overall length (RFC 5321 limit is 254, but some say 320)
+        if email.len() > 254 {
+            return false;
+        }
+        EMAIL_REGEX.is_match(email)
+    }
+
+    pub fn is_valid_phone_number(phone: &str) -> bool {
+        lazy_static::lazy_static! {
+        static ref PHONE_REGEX: regex::Regex = regex::Regex::new(
+            r"^\d{10}$"  // Exactly 10 digits
+        ).expect("Invalid phone number regex");
+    }
+        PHONE_REGEX.is_match(phone)
     }
 }
 
