@@ -61,19 +61,19 @@ pub fn main() -> impl Filter<Extract = (impl Reply,), Error = warp::Rejection> +
                             Ok::<_, warp::Rejection>((with_status(warp::reply::json(&error_msg), StatusCode::FORBIDDEN).into_response(),))
                         } else {
                             // Renter is old enough
-                            use crate::schema::apartments::dsl::*;
+                            use crate::schema::apartments::dsl as apt_q;
 
                             let input_email_domain = model::Renter::get_email_domain(&email_clone).unwrap();
                             let result;
                             result = if input_email_domain != "veygo.rent" {
-                                apartments
-                                    .filter(uni_id.eq(1))
-                                    .filter(accepted_school_email_domain
+                                apt_q::apartments
+                                    .filter(apt_q::uni_id.eq(1))
+                                    .filter(apt_q::accepted_school_email_domain
                                         .eq(&input_email_domain))
                                     .get_result::<model::Apartment>(&mut pool)
                             } else {
-                                apartments
-                                    .filter(accepted_school_email_domain
+                                apt_q::apartments
+                                    .filter(apt_q::accepted_school_email_domain
                                         .eq(&input_email_domain))
                                     .get_result::<model::Apartment>(&mut pool)
                             };
